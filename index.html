@@ -1,0 +1,583 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Grand Luxury Interactive Christmas Tree</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.min.js"></script>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: #01160e;
+            color: #d4af37;
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+        }
+        canvas {
+            display: block;
+        }
+        .ui-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 10;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            padding: 2rem;
+        }
+        .header {
+            text-align: center;
+        }
+        .title {
+            font-size: 4rem;
+            font-family: serif;
+            letter-spacing: 0.3em;
+            background: linear-gradient(to right, #d4af37, #f9e27d, #996515);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            text-shadow: 0 0 30px rgba(212, 175, 55, 0.5);
+        }
+        .subtitle {
+            font-size: 1.2rem;
+            letter-spacing: 0.3em;
+            font-weight: 300;
+            margin-top: 0.5rem;
+            color: rgba(212, 175, 55, 0.8);
+            text-transform: uppercase;
+        }
+        .center-prompt {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            animation: pulse 2s infinite;
+        }
+        .center-prompt p {
+            font-size: 1.5rem;
+            font-weight: 300;
+            font-style: italic;
+            margin-bottom: 1rem;
+        }
+        .controls {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-end;
+            gap: 2rem;
+            pointer-events: auto;
+        }
+        .assemble-btn {
+            padding: 1.25rem 3rem;
+            border-radius: 9999px;
+            border: 2px solid #d4af37;
+            font-size: 1.25rem;
+            font-weight: bold;
+            letter-spacing: 0.3em;
+            transition: all 0.5s;
+            cursor: pointer;
+            background: #d4af37;
+            color: black;
+            box-shadow: 0 0 30px #d4af37;
+        }
+        .assemble-btn:hover {
+            transform: scale(1.1);
+        }
+        .assemble-btn.disassemble {
+            background: transparent;
+            color: #d4af37;
+            border-color: rgba(212, 175, 55, 0.5);
+            box-shadow: none;
+        }
+        .assemble-btn.disassemble:hover {
+            background: rgba(212, 175, 55, 0.1);
+        }
+        .status-text {
+            font-size: 0.625rem;
+            text-transform: uppercase;
+            letter-spacing: 0.3em;
+            color: rgba(212, 175, 55, 0.4);
+        }
+        .decorative-corner {
+            position: absolute;
+            width: 8rem;
+            height: 8rem;
+            border: 4px solid rgba(212, 175, 55, 0.2);
+            pointer-events: none;
+        }
+        .corner-tl { top: 0; left: 0; border-right: none; border-bottom: none; }
+        .corner-tr { top: 0; right: 0; border-left: none; border-bottom: none; }
+        .corner-bl { bottom: 0; left: 0; border-right: none; border-top: none; }
+        .corner-br { bottom: 0; right: 0; border-left: none; border-top: none; }
+        
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        
+        @media (max-width: 768px) {
+            .title { font-size: 2.5rem; }
+            .subtitle { font-size: 1rem; }
+            .center-prompt p { font-size: 1.25rem; }
+            .ui-overlay { padding: 1rem; }
+        }
+    </style>
+</head>
+<body>
+    <div id="canvas-container"></div>
+    
+    <div class="ui-overlay">
+        <div class="header">
+            <h1 class="title">GRAND LUXURY</h1>
+            <p class="subtitle">Christmas Tree Experience</p>
+        </div>
+
+        <div id="center-prompt" class="center-prompt">
+            <p>Awaiting Your Command to Assemble...</p>
+        </div>
+
+        <div class="controls">
+            <div style="display: flex; flex-direction: column; align-items: center; gap: 1rem;">
+                <button id="assemble-btn" class="assemble-btn">
+                    ASSEMBLE TREE
+                </button>
+                <p class="status-text">
+                    Double position interpolation system active
+                </p>
+            </div>
+        </div>
+    </div>
+
+    <div class="decorative-corner corner-tl"></div>
+    <div class="decorative-corner corner-tr"></div>
+    <div class="decorative-corner corner-bl"></div>
+    <div class="decorative-corner corner-br"></div>
+
+    <script>
+        // Constants
+        const COLORS = {
+            EMERALD_DEEP: '#043927',
+            EMERALD_LIGHT: '#0a5c40',
+            GOLD_PRIMARY: '#D4AF37',
+            GOLD_BRIGHT: '#F9E27D',
+            GOLD_DEEP: '#996515',
+            LUXURY_RED: '#8B0000',
+            RICH_WHITE: '#F5F5F5',
+            CANDY_RED: '#ff0000',
+            CANDY_WHITE: '#ffffff'
+        };
+
+        const TREE_CONFIG = {
+            HEIGHT: 12,
+            RADIUS: 5,
+            CHAOS_RADIUS: 25,
+            NEEDLE_COUNT: 15000,
+            ORNAMENT_COUNT: 800,
+            DUST_COUNT: 1500,
+            LERP_SPEED: 0.05
+        };
+
+        // Global variables
+        let scene, camera, renderer, controls;
+        let treeState = 'CHAOS'; // 'CHAOS' or 'FORMED'
+        let progress = 0;
+        let targetProgress = 0;
+        let foliagePoints, ornamentMeshes = [];
+        let dustPoints;
+
+        // Initialize the scene
+        function init() {
+            // Scene setup
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color('#01160e');
+
+            // Camera setup
+            camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(0, 5, 25);
+
+            // Renderer setup
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.toneMapping = THREE.ReinhardToneMapping;
+            document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+            // Lighting
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+            scene.add(ambientLight);
+
+            const spotLight1 = new THREE.SpotLight(COLORS.GOLD_BRIGHT, 1200, 0, 0.2, 1);
+            spotLight1.position.set(30, 40, 40);
+            spotLight1.castShadow = true;
+            scene.add(spotLight1);
+
+            const spotLight2 = new THREE.SpotLight(0x4a9eff, 600, 0, 0.3, 1);
+            spotLight2.position.set(-30, 20, -30);
+            scene.add(spotLight2);
+
+            const pointLight = new THREE.PointLight(0xff8c00, 2, 15);
+            pointLight.position.set(0, 0, 0);
+            scene.add(pointLight);
+
+            // Create tree components
+            createFoliage();
+            createOrnaments();
+            createDustParticles();
+            createTreeTrunk();
+            createStar();
+
+            // Controls (simple mouse rotation)
+            setupControls();
+
+            // Event listeners
+            setupEventListeners();
+
+            // Start animation loop
+            animate();
+        }
+
+        function createFoliage() {
+            const geometry = new THREE.BufferGeometry();
+            const positions = new Float32Array(TREE_CONFIG.NEEDLE_COUNT * 3);
+            const chaosPositions = new Float32Array(TREE_CONFIG.NEEDLE_COUNT * 3);
+            const targetPositions = new Float32Array(TREE_CONFIG.NEEDLE_COUNT * 3);
+            const colors = new Float32Array(TREE_CONFIG.NEEDLE_COUNT * 3);
+
+            for (let i = 0; i < TREE_CONFIG.NEEDLE_COUNT; i++) {
+                // Chaos positions (random sphere)
+                const r = Math.random() * TREE_CONFIG.CHAOS_RADIUS;
+                const theta = Math.random() * Math.PI * 2;
+                const phi = Math.acos(2 * Math.random() - 1);
+                chaosPositions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+                chaosPositions[i * 3 + 1] = r * Math.sin(phi) * Math.sin(theta);
+                chaosPositions[i * 3 + 2] = r * Math.cos(phi);
+
+                // Target positions (tree shape)
+                const h = Math.random() * TREE_CONFIG.HEIGHT;
+                const radiusAtH = (1 - h / TREE_CONFIG.HEIGHT) * TREE_CONFIG.RADIUS;
+                const angle = Math.random() * Math.PI * 2;
+                const randomOffset = (Math.random() - 0.5) * 0.5;
+                
+                targetPositions[i * 3] = Math.cos(angle) * (radiusAtH + randomOffset);
+                targetPositions[i * 3 + 1] = h - (TREE_CONFIG.HEIGHT / 2);
+                targetPositions[i * 3 + 2] = Math.sin(angle) * (radiusAtH + randomOffset);
+
+                // Start with chaos positions
+                positions[i * 3] = chaosPositions[i * 3];
+                positions[i * 3 + 1] = chaosPositions[i * 3 + 1];
+                positions[i * 3 + 2] = chaosPositions[i * 3 + 2];
+
+                // Colors (emerald to gold gradient)
+                const color = new THREE.Color().lerpColors(
+                    new THREE.Color(COLORS.EMERALD_DEEP),
+                    new THREE.Color(COLORS.GOLD_PRIMARY),
+                    Math.random()
+                );
+                colors[i * 3] = color.r;
+                colors[i * 3 + 1] = color.g;
+                colors[i * 3 + 2] = color.b;
+            }
+
+            geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+            const material = new THREE.PointsMaterial({
+                size: 0.1,
+                vertexColors: true,
+                transparent: true,
+                opacity: 0.8,
+                blending: THREE.AdditiveBlending
+            });
+
+            foliagePoints = new THREE.Points(geometry, material);
+            foliagePoints.userData = { chaosPositions, targetPositions };
+            scene.add(foliagePoints);
+        }
+
+        function createOrnaments() {
+            const ornamentData = [];
+            
+            for (let i = 0; i < TREE_CONFIG.ORNAMENT_COUNT; i++) {
+                const roll = Math.random();
+                let type = roll > 0.7 ? 'BALL' : (roll > 0.4 ? 'GIFT' : 'LIGHT');
+                
+                // Chaos position
+                const r = Math.random() * TREE_CONFIG.CHAOS_RADIUS;
+                const theta = Math.random() * Math.PI * 2;
+                const phi = Math.acos(2 * Math.random() - 1);
+                const chaosPos = new THREE.Vector3(
+                    r * Math.sin(phi) * Math.cos(theta),
+                    r * Math.sin(phi) * Math.sin(theta),
+                    r * Math.cos(phi)
+                );
+
+                // Target position
+                const h = Math.random() * TREE_CONFIG.HEIGHT;
+                const radiusAtH = (1 - h / TREE_CONFIG.HEIGHT) * TREE_CONFIG.RADIUS;
+                const angle = Math.random() * Math.PI * 2;
+                const targetPos = new THREE.Vector3(
+                    Math.cos(angle) * radiusAtH * 0.9,
+                    h - (TREE_CONFIG.HEIGHT / 2),
+                    Math.sin(angle) * radiusAtH * 0.9
+                );
+
+                const colorRoll = Math.random();
+                const color = colorRoll > 0.6 ? COLORS.GOLD_PRIMARY : 
+                             (colorRoll > 0.3 ? COLORS.LUXURY_RED : COLORS.RICH_WHITE);
+
+                ornamentData.push({
+                    chaosPos,
+                    targetPos,
+                    color,
+                    type,
+                    scale: type === 'BALL' ? 0.2 + Math.random() * 0.1 : 
+                           (type === 'GIFT' ? 0.15 + Math.random() * 0.1 : 0.05)
+                });
+            }
+
+            // Create meshes for each ornament
+            ornamentData.forEach(data => {
+                let geometry, material;
+                
+                if (data.type === 'BALL') {
+                    geometry = new THREE.SphereGeometry(1, 16, 16);
+                    material = new THREE.MeshPhysicalMaterial({
+                        color: data.color,
+                        metalness: 0.9,
+                        roughness: 0.05,
+                        clearcoat: 1.0,
+                        clearcoatRoughness: 0.1
+                    });
+                } else if (data.type === 'GIFT') {
+                    geometry = new THREE.BoxGeometry(1, 1, 1);
+                    material = new THREE.MeshStandardMaterial({
+                        color: data.color,
+                        metalness: 0.8,
+                        roughness: 0.2
+                    });
+                } else { // LIGHT
+                    geometry = new THREE.SphereGeometry(1, 8, 8);
+                    material = new THREE.MeshBasicMaterial({
+                        color: COLORS.GOLD_BRIGHT,
+                        transparent: true,
+                        opacity: 0.8
+                    });
+                }
+
+                const mesh = new THREE.Mesh(geometry, material);
+                mesh.position.copy(data.chaosPos);
+                mesh.scale.setScalar(data.scale);
+                mesh.userData = data;
+                
+                ornamentMeshes.push(mesh);
+                scene.add(mesh);
+            });
+        }
+
+        function createDustParticles() {
+            const geometry = new THREE.BufferGeometry();
+            const positions = new Float32Array(TREE_CONFIG.DUST_COUNT * 3);
+
+            for (let i = 0; i < TREE_CONFIG.DUST_COUNT; i++) {
+                positions[i * 3] = (Math.random() - 0.5) * 50;
+                positions[i * 3 + 1] = (Math.random() - 0.5) * 50;
+                positions[i * 3 + 2] = (Math.random() - 0.5) * 50;
+            }
+
+            geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+
+            const material = new THREE.PointsMaterial({
+                size: 0.05,
+                color: COLORS.GOLD_BRIGHT,
+                transparent: true,
+                opacity: 0.4,
+                blending: THREE.AdditiveBlending
+            });
+
+            dustPoints = new THREE.Points(geometry, material);
+            scene.add(dustPoints);
+        }
+
+        function createTreeTrunk() {
+            const geometry = new THREE.CylinderGeometry(0.5, 0.7, 2, 8);
+            const material = new THREE.MeshStandardMaterial({
+                color: '#2d1a0b',
+                roughness: 0.9
+            });
+            
+            const trunk = new THREE.Mesh(geometry, material);
+            trunk.position.set(0, -6, 0);
+            trunk.visible = false;
+            trunk.userData = { type: 'trunk' };
+            scene.add(trunk);
+        }
+
+        function createStar() {
+            const geometry = new THREE.OctahedronGeometry(1, 0);
+            const material = new THREE.MeshStandardMaterial({
+                color: COLORS.GOLD_BRIGHT,
+                emissive: COLORS.GOLD_PRIMARY,
+                emissiveIntensity: 2,
+                metalness: 1,
+                roughness: 0
+            });
+            
+            const star = new THREE.Mesh(geometry, material);
+            star.position.set(0, 6.2, 0);
+            star.scale.setScalar(0.8);
+            star.visible = false;
+            star.userData = { type: 'star' };
+            scene.add(star);
+        }
+
+        function setupControls() {
+            let mouseDown = false;
+            let mouseX = 0, mouseY = 0;
+            let rotationX = 0, rotationY = 0;
+
+            renderer.domElement.addEventListener('mousedown', (event) => {
+                mouseDown = true;
+                mouseX = event.clientX;
+                mouseY = event.clientY;
+            });
+
+            renderer.domElement.addEventListener('mouseup', () => {
+                mouseDown = false;
+            });
+
+            renderer.domElement.addEventListener('mousemove', (event) => {
+                if (!mouseDown) return;
+                
+                const deltaX = event.clientX - mouseX;
+                const deltaY = event.clientY - mouseY;
+                
+                rotationY += deltaX * 0.01;
+                rotationX += deltaY * 0.01;
+                
+                rotationX = Math.max(-Math.PI/2, Math.min(Math.PI/2, rotationX));
+                
+                camera.position.x = 25 * Math.sin(rotationY) * Math.cos(rotationX);
+                camera.position.y = 5 + 25 * Math.sin(rotationX);
+                camera.position.z = 25 * Math.cos(rotationY) * Math.cos(rotationX);
+                
+                camera.lookAt(0, 0, 0);
+                
+                mouseX = event.clientX;
+                mouseY = event.clientY;
+            });
+
+            // Auto rotation when tree is formed
+            setInterval(() => {
+                if (progress > 0.5) {
+                    rotationY += 0.005;
+                    camera.position.x = 25 * Math.sin(rotationY) * Math.cos(rotationX);
+                    camera.position.z = 25 * Math.cos(rotationY) * Math.cos(rotationX);
+                    camera.lookAt(0, 0, 0);
+                }
+            }, 16);
+        }
+
+        function setupEventListeners() {
+            const assembleBtn = document.getElementById('assemble-btn');
+            const centerPrompt = document.getElementById('center-prompt');
+
+            assembleBtn.addEventListener('click', () => {
+                if (treeState === 'CHAOS') {
+                    treeState = 'FORMED';
+                    targetProgress = 1;
+                    assembleBtn.textContent = 'DISASSEMBLE';
+                    assembleBtn.classList.add('disassemble');
+                    centerPrompt.style.display = 'none';
+                } else {
+                    treeState = 'CHAOS';
+                    targetProgress = 0;
+                    assembleBtn.textContent = 'ASSEMBLE TREE';
+                    assembleBtn.classList.remove('disassemble');
+                    setTimeout(() => {
+                        if (progress < 0.2) {
+                            centerPrompt.style.display = 'flex';
+                        }
+                    }, 500);
+                }
+            });
+
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+        }
+
+        function updateTreeAnimation() {
+            // Smooth progress interpolation
+            progress += (targetProgress - progress) * 0.03;
+
+            // Update foliage positions
+            if (foliagePoints) {
+                const positions = foliagePoints.geometry.attributes.position.array;
+                const { chaosPositions, targetPositions } = foliagePoints.userData;
+
+                for (let i = 0; i < TREE_CONFIG.NEEDLE_COUNT; i++) {
+                    const i3 = i * 3;
+                    positions[i3] = THREE.MathUtils.lerp(chaosPositions[i3], targetPositions[i3], progress);
+                    positions[i3 + 1] = THREE.MathUtils.lerp(chaosPositions[i3 + 1], targetPositions[i3 + 1], progress);
+                    positions[i3 + 2] = THREE.MathUtils.lerp(chaosPositions[i3 + 2], targetPositions[i3 + 2], progress);
+                }
+                foliagePoints.geometry.attributes.position.needsUpdate = true;
+            }
+
+            // Update ornament positions
+            ornamentMeshes.forEach(mesh => {
+                const data = mesh.userData;
+                mesh.position.lerpVectors(data.chaosPos, data.targetPos, progress);
+                mesh.rotation.y += 0.01;
+            });
+
+            // Show/hide trunk and star based on progress
+            scene.children.forEach(child => {
+                if (child.userData.type === 'trunk') {
+                    child.visible = progress > 0.8;
+                }
+                if (child.userData.type === 'star') {
+                    child.visible = progress > 0.95;
+                    if (child.visible) {
+                        child.rotation.y += 0.02;
+                    }
+                }
+            });
+
+            // Update center prompt visibility
+            const centerPrompt = document.getElementById('center-prompt');
+            if (progress >= 0.2) {
+                centerPrompt.style.display = 'none';
+            } else if (treeState === 'CHAOS') {
+                centerPrompt.style.display = 'flex';
+            }
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            updateTreeAnimation();
+
+            // Rotate dust particles
+            if (dustPoints) {
+                dustPoints.rotation.y += 0.001;
+                dustPoints.rotation.x += 0.0005;
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        // Initialize when page loads
+        window.addEventListener('load', init);
+    </script>
+</body>
+</html>
